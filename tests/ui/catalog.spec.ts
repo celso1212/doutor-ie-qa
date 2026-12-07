@@ -62,6 +62,26 @@ test.describe('UI · Login, catálogo e favoritos', () => {
     await expect(catalog.titles()).toHaveText(['Chevrolet Onix', 'Chevrolet Cruze']);
   });
 
+  test('ordenação por ano: o primeiro clique ordena do mais novo para o mais antigo', async ({ page }) => {
+    await new LoginPage(page).login();
+    const catalog = new CatalogPage(page);
+    await catalog.sortByYear().click();
+    await expect(catalog.sortByYear()).toHaveText('Ano ↓');
+    const years = await catalog.years();
+    expect(years).toEqual([...years].sort((a, b) => b - a));
+  });
+
+  test('[BUG-13] ordenação por ano: o segundo clique ordena do mais antigo para o mais novo', { tag: '@known-bug' }, async ({ page }) => {
+    // Expõe o BUG-13: a seta alterna (↓/↑), mas a lista continua sempre decrescente.
+    await new LoginPage(page).login();
+    const catalog = new CatalogPage(page);
+    await catalog.sortByYear().click();
+    await catalog.sortByYear().click();
+    await expect(catalog.sortByYear()).toHaveText('Ano ↑');
+    const years = await catalog.years();
+    expect(years).toEqual([...years].sort((a, b) => a - b));
+  });
+
   test('[BUG-17] busca deve ignorar maiúsculas/minúsculas', { tag: '@known-bug' }, async ({ page }) => {
     // Expõe o BUG-17: "Onix" encontra o veículo, mas "onix" e "ONIX" não.
     await new LoginPage(page).login();
