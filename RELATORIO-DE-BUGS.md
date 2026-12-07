@@ -24,6 +24,8 @@
 | BUG-10 | Parâmetros de paginação inválidos são tratados sem erro | Baixa | GET /vehicles |
 | BUG-11 | Remover favorito inexistente retorna 200 e altera o contador | Baixa | DELETE /favorites/:id |
 | BUG-12 | `/specs` retorna campos fora do contrato documentado | Baixa | GET /vehicles/:id/specs |
+| BUG-13 | Ordenação por ano só funciona no primeiro clique (nunca ordena crescente) | Média | Tela de catálogo |
+| BUG-14 | Contador de favoritos no menu não diminui ao remover favorito | Média | Navbar (tela de catálogo e de favoritos) |
 
 ---
 
@@ -156,6 +158,47 @@
 - Resultado obtido: além dos campos do contrato, retorna `wheelNutTorqueNm` e o array `electrical`, que a documentação lista no detalhe do veículo e não no `/specs`.
 - Evidência: resposta contendo `"electrical":[{"fuse":"F1","ampere":10,"circuit":"Faróis baixos"},...]`.
 
+### [BUG-13] Ordenação por ano só funciona no primeiro clique (nunca ordena crescente)
+- Severidade: Média
+- Onde: Tela de catálogo, botão "Ano ↑" (`data-testid="sort-year"`)
+- Passos para reproduzir:
+  1. Fazer login e ficar no catálogo.
+  2. Clicar no botão "Ano ↑".
+  3. Clicar no mesmo botão mais uma vez (agora com o rótulo "Ano ↓").
+- Resultado esperado: cada clique alterna a direção da ordenação. Um sentido mostra do mais novo para o mais antigo (2023 → 2018) e o outro do mais antigo para o mais novo (2018 → 2023), coerente com a seta do botão.
+- Resultado obtido: o primeiro clique ordena do mais novo para o mais antigo. Do segundo clique em diante, só a seta do rótulo alterna (↓ / ↑). A lista continua sempre na mesma ordem decrescente, e a ordem crescente nunca é exibida.
+- Evidência (lida da tela com Playwright, em 07/12/2026):
+  ```
+  inicial   "Ano ↑"  Onix 2022, Cruze 2021, Argo 2023, Gol 2019, Ka 2018, HB20 2022, Corolla 2023, Kwid 2021
+  clique 1  "Ano ↓"  Argo 2023, Corolla 2023, Onix 2022, HB20 2022, Cruze 2021, Kwid 2021, Gol 2019, Ka 2018
+  clique 2  "Ano ↑"  Argo 2023, Corolla 2023, Onix 2022, HB20 2022, Cruze 2021, Kwid 2021, Gol 2019, Ka 2018
+  clique 3  "Ano ↓"  (mesma ordem decrescente)
+  ```
+  Prints: `evidencias/bug-ordenacao-clique-1.png` e `evidencias/bug-ordenacao-clique-2.png`.
+- Observação: a ordenação é feita só no front. Clicar no botão não gera nenhuma chamada à API (o Network mostra apenas o `GET /api/vehicles` do carregamento).
+
+### [BUG-14] Contador de favoritos no menu não diminui ao remover favorito
+- Severidade: Média
+- Onde: Badge "Favoritos" na navbar (`data-testid="favorites-count"`)
+- Passos para reproduzir:
+  1. Fazer login. O contador mostra `0`.
+  2. Favoritar o Chevrolet Onix e o Chevrolet Cruze pela estrela do card. O contador vai para `2`.
+  3. Abrir "Favoritos" e remover os dois veículos pelo botão "✕".
+  4. Voltar ao catálogo.
+- Resultado esperado: o contador acompanha a lista e volta para `0` quando não há favoritos.
+- Resultado obtido: a lista fica vazia ("Você ainda não favoritou nenhum veículo.") e as estrelas do catálogo ficam vazias, mas o contador continua em `2`. O mesmo acontece ao desfavoritar pela estrela do catálogo: favoritar o Ford Ka leva o contador a `1`, e desfavoritar mantém `1`. O contador só aumenta, nunca diminui.
+- Evidência: a API responde certo e o defeito está só na atualização do badge.
+  ```
+  POST   /api/favorites {"vehicleId":1}  -> 201 {"vehicleId":1,"count":1}
+  POST   /api/favorites {"vehicleId":2}  -> 201 {"vehicleId":2,"count":2}
+  DELETE /api/favorites/1                -> 200 {"count":1}
+  DELETE /api/favorites/2                -> 200 {"count":0}
+  GET    /api/favorites                  -> 200 {"count":0,"data":[]}
+  badge na tela: 2
+  ```
+  Prints: `evidencias/bug-contador-favoritos-1-com-favoritos.png` (2 favoritos, badge 2) e `evidencias/bug-contador-favoritos-2-lista-vazia.png` (lista vazia, badge 2).
+- Consequência: como o contador só aumenta, ciclos de favoritar e desfavoritar fazem o número passar do total de veículos que existem. O catálogo tem 8 veículos. Favoritar os 8, desfavoritar os 8 e favoritar os 8 de novo deixa o badge em `16`, com 8 estrelas cheias. A API devolveu `count` correto em toda a sequência: `1..8`, depois `7..0`, depois `1..8`. Na exploração manual, o badge chegou a `18`. Print: `evidencias/bug-contador-favoritos-3-maior-que-catalogo.png`.
+
 ---
 
 ## Pendente de verificação
@@ -165,4 +208,5 @@ Ainda **não** executado ou sem evidência conclusiva. Não são bugs confirmado
 - **Autenticação nos demais endpoints:** nenhum `curl` enviou `Authorization` e todos responderam normalmente. Confirmar se o PDF exige token e testar sem token e com token inválido.
 - **RN01 a RN06 pela API** (POST/PUT de revisões, com `status` = `draft` | `completed`; campos `mileage`, `date`, `type`, `oilChanged`, `oilType`, `oilQuantity`, `notes`): valores-limite de quilometragem (-1, 0, 999999, 1000000, decimal, texto), data futura via API, tipos aceitos (`preventiva`, `corretiva`, `inspeção`), óleo (qtd 0, 0.1, 10, 10.01), observações com 300 e 301 caracteres (verificar truncamento silencioso), edição de revisão concluída, retorno de concluída para rascunho, conclusão de rascunho incompleto.
 - **Ordem do histórico (RN06):** no print, o item de 12/01/3500 aparece antes do de 31/05/1000. Confirmar se a ordenação segue a criação ou a data e se atende "mais recentes primeiro".
+- **Recarregar a página (F5) desloga o usuário:** depois do login, um reload volta para a tela de login (visto em 07/12/2026 durante a reprodução do BUG-14). Falta confirmar se isso é o comportamento pretendido do sandbox ou um defeito de persistência de sessão.
 - **Observação "4e" no histórico:** a revisão de 12/01/3500 exibe o texto "4e" abaixo da data; validar se é o conteúdo digitado nas observações ou um defeito de exibição.
