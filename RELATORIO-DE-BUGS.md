@@ -28,7 +28,7 @@
 | BUG-14 | Contador de favoritos no menu não diminui ao remover favorito | Média | Navbar (tela de catálogo e de favoritos) |
 | BUG-15 | Manual exibe a capacidade do tanque 10 vezes menor que a real | Média | Tela do manual (todos os veículos) |
 | BUG-16 | Capacidade de óleo do Fiat Argo com valor implausível (45 L) | Média | GET /vehicles/3/specs + tela do manual |
-| BUG-17 | Busca do catálogo diferencia maiúsculas de minúsculas | Média | Tela de catálogo |
+| BUG-17 | Busca do catálogo diferencia maiúsculas de minúsculas | Alta | Tela de catálogo |
 | BUG-18 | Quilometragem fora de 0–999999 é aceita como Concluída (RN01) | Alta | Tela de revisão + POST/PUT de revisões |
 | BUG-19 | Data inexistente ou fora do formato é aceita (RN02) | Média | POST de revisões |
 | BUG-20 | Troca de óleo marcada sem tipo e/ou quantidade é aceita (RN04) | Alta | Tela de revisão + POST de revisões |
@@ -252,7 +252,7 @@
 - Observação: é o mesmo tipo de defeito do BUG-04 (dado técnico implausível no manual). Este fica como Média porque o erro é grosseiro demais para passar despercebido por um mecânico. O torque de 200 Nm, por outro lado, pode ser aplicado e danificar a peça.
 
 ### [BUG-17] Busca do catálogo diferencia maiúsculas de minúsculas
-- Severidade: Média
+- Severidade: Alta. A busca é a função principal da tela inicial. Na correria da oficina, quem procura um Onix digita sem se preocupar com maiúsculas ("onix"), recebe "Nenhum veículo encontrado." e pode concluir que o manual não existe no catálogo.
 - Onde: Tela de catálogo, campo "Buscar por marca ou modelo..." (`data-testid="search-input"`)
 - Passos para reproduzir:
   1. Fazer login.
