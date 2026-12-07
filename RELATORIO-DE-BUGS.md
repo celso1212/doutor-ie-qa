@@ -13,7 +13,7 @@
 | ID | Título | Severidade | Onde |
 |---|---|---|---|
 | BUG-01 | Login aceita senha errada ou ausente | Crítica | POST /login + tela |
-| BUG-02 | Revisão concluída aceita data futura (RN02) | Alta | Tela de revisão (e API, a confirmar) |
+| BUG-02 | Revisão concluída aceita data futura (RN02) | Alta | Tela de revisão + POST/PUT de revisões |
 | BUG-03 | Paginação de veículos pula a primeira página | Média | GET /vehicles |
 | BUG-04 | Torque da vela do Onix com valor implausível (200 Nm) | Alta | GET /vehicles/:id e /specs |
 | BUG-05 | Veículo inexistente ou id inválido retorna 200 `{}` | Média | GET /vehicles/:id |
@@ -29,6 +29,12 @@
 | BUG-15 | Manual exibe a capacidade do tanque 10 vezes menor que a real | Média | Tela do manual (todos os veículos) |
 | BUG-16 | Capacidade de óleo do Fiat Argo com valor implausível (45 L) | Média | GET /vehicles/3/specs + tela do manual |
 | BUG-17 | Busca do catálogo diferencia maiúsculas de minúsculas | Média | Tela de catálogo |
+| BUG-18 | Quilometragem fora de 0–999999 é aceita como Concluída (RN01) | Alta | POST/PUT de revisões |
+| BUG-19 | Data inexistente ou fora do formato é aceita (RN02) | Média | POST de revisões |
+| BUG-20 | Troca de óleo marcada sem tipo e/ou quantidade é aceita (RN04) | Alta | POST de revisões |
+| BUG-21 | Observações acima de 300 caracteres são truncadas em silêncio (RN05) | Alta | POST de revisões |
+| BUG-22 | Revisão concluída pode ser editada (RN06) | Alta | PUT /revisions/:id |
+| BUG-23 | Revisão concluída pode voltar a rascunho (RN06) | Alta | PUT /revisions/:id |
 
 ---
 
@@ -59,7 +65,13 @@
 - Resultado esperado: validação recusando a conclusão, pois a data nunca pode estar no futuro (RN02).
 - Resultado obtido: a revisão é salva como **Concluída** com data 12/01/3500 e aparece no histórico.
 - Evidência: print do histórico mostrando "Corretiva · 12/01/3500 · 12 km — Concluída".
-- Observação: a verificação equivalente direto na API (POST com data futura) ainda está pendente, para saber se a validação falta só no front ou também no back.
+- Observação: a validação também falta no back-end, confirmado em 07/12/2026. Tanto o `POST` quanto o `PUT` que conclui um rascunho aceitam data futura:
+  ```
+  POST /api/vehicles/1/revisions {"status":"completed","mileage":12,"date":"3500-01-12","type":"corretiva",...}
+  -> 201 {"id":175,...,"date":"3500-01-12",...,"status":"completed"}
+  PUT /api/revisions/111 {"status":"completed","mileage":-5,"date":"2026-12-08","type":"preventiva"}   (data de amanhã)
+  -> 200 {...,"date":"2026-12-08",...,"status":"completed"}
+  ```
 
 ### [BUG-03] Paginação de veículos pula a primeira página
 - Severidade: Média
@@ -256,6 +268,110 @@
   Prints: `evidencias/bug-busca-minusculas-onix.png` (sem resultado) e `evidencias/bug-busca-Onix-ok.png` (com resultado).
 - Observação: a busca é feita só no front, sem nenhuma chamada à API ao digitar. O espaço no fim do termo também não é removido.
 
+### [BUG-18] Quilometragem fora de 0–999999 é aceita como Concluída (viola RN01)
+- Severidade: Alta
+- Onde: `POST /api/vehicles/:id/revisions` e `PUT /api/revisions/:id` (ao concluir)
+- Passos para reproduzir:
+  1. `POST $BASE/vehicles/1/revisions` com `{"status":"completed","date":"2024-05-10","type":"preventiva","oilChanged":false,"mileage":-1}`.
+  2. Repetir com `mileage` igual a `1000000`, `99999999` e `true`.
+  3. Criar um rascunho e concluí-lo via `PUT` com `"mileage":-5`.
+- Resultado esperado: `4xx` com erro de validação. A RN01 exige um inteiro de 0 a 999999.
+- Resultado obtido: todas as chamadas são aceitas e a revisão fica Concluída. O booleano `true` é convertido em `1`.
+- Evidência (07/12/2026):
+  ```
+  mileage=-1        -> 201 {"id":97,"mileage":-1,...,"status":"completed"}
+  mileage=1000000   -> 201 {"id":98,"mileage":1000000,...,"status":"completed"}
+  mileage=99999999  -> 201 {"id":99,"mileage":99999999,...,"status":"completed"}
+  mileage=true      -> 201 {"id":100,"mileage":1,...,"status":"completed"}
+  PUT /revisions/112 {"status":"completed","mileage":-5,"date":"2024-05-10","type":"preventiva"} -> 200 {...,"mileage":-5,"status":"completed"}
+  ```
+- Observação: `1.5`, `"abc"`, `null` e `""` são recusados corretamente (`400`). Ou seja, a API valida o tipo, mas não a faixa.
+
+### [BUG-19] Data inexistente ou fora do formato é aceita (viola RN02)
+- Severidade: Média
+- Onde: `POST /api/vehicles/:id/revisions`
+- Passos para reproduzir:
+  1. `POST` de revisão concluída válida com `"date":"2024-02-30"`.
+  2. Repetir com `"2023-02-29"` (2023 não é bissexto) e `"10/05/2024"`.
+- Resultado esperado: `400` com erro de data inválida. A data precisa ser uma data real para que a regra "nunca no futuro" faça sentido.
+- Resultado obtido: `201`, e a string é gravada como veio.
+- Evidência (07/12/2026):
+  ```
+  date=2024-02-30  -> 201 {"id":102,...,"date":"2024-02-30",...,"status":"completed"}
+  date=2023-02-29  -> 201 {"id":103,...,"date":"2023-02-29",...,"status":"completed"}
+  date=10/05/2024  -> 201 {"id":104,...,"date":"10/05/2024",...,"status":"completed"}
+  ```
+- Observação: `"abc"`, `"2024-13-45"` e `""` são recusados. A validação parece checar só o padrão, sem conferir se o dia existe naquele mês. Pela tela, o `<input type="date">` impede essas datas, então o defeito aparece pela API.
+
+### [BUG-20] Troca de óleo marcada sem tipo e/ou quantidade é aceita (viola RN04)
+- Severidade: Alta
+- Onde: `POST /api/vehicles/:id/revisions`
+- Passos para reproduzir:
+  1. `POST` de revisão concluída válida com `"oilChanged":true,"oilType":"5W-30","oilQuantity":null`.
+  2. Repetir com `"oilType":"","oilQuantity":3.5`, depois com os dois vazios e depois sem os campos.
+- Resultado esperado: `400`. A RN04 exige tipo e quantidade quando há troca de óleo.
+- Resultado obtido: `201` em todos os casos, com a revisão Concluída.
+- Evidência (07/12/2026):
+  ```
+  oilType "5W-30", oilQuantity null -> 201 {"id":105,"oilChanged":true,"oilType":"5W-30","oilQuantity":null,...,"status":"completed"}
+  oilType "",      oilQuantity 3.5  -> 201 {"id":106,"oilChanged":true,"oilType":"","oilQuantity":3.5,...}
+  oilType "",      oilQuantity null -> 201 {"id":107,"oilChanged":true,"oilType":"","oilQuantity":null,...}
+  sem oilType/oilQuantity           -> 201 {"id":108,"oilChanged":true,"oilType":"","oilQuantity":null,...}
+  ```
+- Observação: os limites de quantidade funcionam. `0`, `-1`, `10.01`, `11` e `"abc"` são recusados, e `0.1` e `10` são aceitos. Só a obrigatoriedade falha.
+
+### [BUG-21] Observações acima de 300 caracteres são truncadas em silêncio (viola RN05)
+- Severidade: Alta
+- Onde: `POST /api/vehicles/:id/revisions`
+- Passos para reproduzir:
+  1. `POST` de revisão concluída válida com `notes` de 301 caracteres.
+  2. Repetir com 5000 caracteres.
+- Resultado esperado: `400` com erro de validação. A RN05 diz explicitamente que o texto nunca deve ser truncado em silêncio.
+- Resultado obtido: `201` sem nenhum aviso, e o texto gravado tem exatamente 300 caracteres. O restante é descartado.
+- Evidência (07/12/2026):
+  ```
+  notes com 301 caracteres  -> 201 id 109, len(notes) = 300, sem "errors"
+  notes com 5000 caracteres -> 201 id 110, len(notes) = 300, sem "errors"
+  ```
+- Observação: com 299 e 300 caracteres o texto é preservado. O defeito é perda de dado sem aviso ao usuário.
+
+### [BUG-22] Revisão concluída pode ser editada (viola RN06)
+- Severidade: Alta
+- Onde: `PUT /api/revisions/:id`
+- Passos para reproduzir:
+  1. Criar uma revisão concluída válida com `mileage` 50000.
+  2. `PUT $BASE/revisions/:id` com `{"mileage":123}`.
+  3. `GET $BASE/vehicles/1/revisions`.
+- Resultado esperado: `4xx`, e o registro permanece inalterado. A RN06 diz que uma revisão concluída não pode ser editada.
+- Resultado obtido: `200`, e a quilometragem passa a ser 123.
+- Evidência (07/12/2026):
+  ```
+  PUT /api/revisions/113 {"mileage":123} -> 200 {"id":113,"mileage":123,...,"status":"completed","updatedAt":"2026-12-07T17:16:53.892Z"}
+  ```
+- Observação: a tela também oferece o botão "Editar" em itens Concluídos e entra em "Editando revisão #N". Falta verificar a edição pela UI (Fase 3).
+
+### [BUG-23] Revisão concluída pode voltar a rascunho (viola RN06)
+- Severidade: Alta
+- Onde: `PUT /api/revisions/:id`
+- Passos para reproduzir:
+  1. Criar uma revisão concluída válida.
+  2. `PUT $BASE/revisions/:id` com `{"status":"draft"}`.
+  3. `GET $BASE/vehicles/1/revisions`.
+- Resultado esperado: `4xx`, e o status continua `completed`.
+- Resultado obtido: `200`, e o status passa a `draft`. A partir daí ela pode ser editada livremente e concluída de novo com outros dados.
+- Evidência (07/12/2026):
+  ```
+  PUT /api/revisions/113 {"status":"draft"} -> 200 {"id":113,...,"status":"draft",...}
+  GET /api/vehicles/1/revisions             -> item 113: status "draft", mileage 123
+  ```
+
+---
+
+## Observações (não são bugs)
+
+- **Grafia do tipo "inspeção":** o PDF escreve `inspeção`, mas o valor aceito pela API é `inspecao`, sem acento. É o mesmo valor enviado pelo `<select>` da tela, que exibe o rótulo "Inspeção". `inspeção` com acento recebe `400 {"errors":["Tipo de revisão inválido"]}`. Tratei `inspecao` como o valor do contrato e não como defeito, porque tela e API são coerentes entre si.
+- **Quilometragem como string:** `"mileage":"500"` é aceito e convertido para `500`. A própria tela envia os números como string (`"mileage":"45000"`), então isso é o comportamento esperado do contrato.
+
 ---
 
 ## Pendente de verificação
@@ -263,7 +379,7 @@
 Ainda **não** executado ou sem evidência conclusiva. Não são bugs confirmados.
 
 - **Autenticação nos demais endpoints:** nenhum `curl` enviou `Authorization` e todos responderam normalmente. Confirmar se o PDF exige token e testar sem token e com token inválido.
-- **RN01 a RN06 pela API** (POST/PUT de revisões, com `status` = `draft` | `completed`; campos `mileage`, `date`, `type`, `oilChanged`, `oilType`, `oilQuantity`, `notes`): valores-limite de quilometragem (-1, 0, 999999, 1000000, decimal, texto), data futura via API, tipos aceitos (`preventiva`, `corretiva`, `inspeção`), óleo (qtd 0, 0.1, 10, 10.01), observações com 300 e 301 caracteres (verificar truncamento silencioso), edição de revisão concluída, retorno de concluída para rascunho, conclusão de rascunho incompleto.
+- **RN01 a RN06 pela UI:** pela API já estão cobertas (BUG-02 e BUG-18 a BUG-23). Falta conferir quais desses desvios a tela bloqueia ou deixa passar: km fora da faixa, óleo sem tipo/quantidade, 301 caracteres e edição de concluída pelo botão "Editar".
 - **Ordem do histórico (RN06):** no print, o item de 12/01/3500 aparece antes do de 31/05/1000. Confirmar se a ordenação segue a criação ou a data e se atende "mais recentes primeiro".
 - **Recarregar a página (F5) desloga o usuário:** depois do login, um reload volta para a tela de login (visto em 07/12/2026 durante a reprodução do BUG-14). Falta confirmar se isso é o comportamento pretendido do sandbox ou um defeito de persistência de sessão.
 - **Observação "4e" no histórico:** a revisão de 12/01/3500 exibe o texto "4e" abaixo da data; validar se é o conteúdo digitado nas observações ou um defeito de exibição.
