@@ -36,8 +36,14 @@ test.describe('RN01 · Quilometragem (0–999999, inteiro, obrigatória)', () =>
   for (const v of [0, 1, 999998, 999999]) {
     test(`aceita mileage=${v}`, async ({ request }) => { await expectAccepted(request, { mileage: v }); });
   }
-  for (const v of [-1, 1000000, 1.5, 'abc', null, '', true]) {
+  for (const v of [1.5, 'abc', null, '']) {
     test(`rejeita mileage=${JSON.stringify(v)}`, async ({ request }) => { await expectRejected(request, { mileage: v }); });
+  }
+  // Expõe o BUG-18: valores fora de 0–999999 (e booleano) são aceitos como Concluída.
+  for (const v of [-1, 1000000, true]) {
+    test(`[BUG-18] rejeita mileage=${JSON.stringify(v)}`, { tag: '@known-bug' }, async ({ request }) => {
+      await expectRejected(request, { mileage: v });
+    });
   }
   test('rejeita mileage ausente', async ({ request }) => {
     const { mileage, ...rest } = validRevision();
@@ -55,19 +61,23 @@ test.describe('RN02 · Data (obrigatória, nunca no futuro)', () => {
   test('[BUG-02] rejeita data muito futura (3500-01-12)', { tag: '@known-bug' }, async ({ request }) => {
     await expectRejected(request, { date: '3500-01-12' });
   });
-  for (const v of ['abc', '2024-13-45', '2024-02-30', '']) {
+  for (const v of ['abc', '2024-13-45', '']) {
     test(`rejeita data inválida ${JSON.stringify(v)}`, async ({ request }) => { await expectRejected(request, { date: v }); });
+  }
+  // Expõe o BUG-19: datas inexistentes e fora do formato ISO são aceitas.
+  for (const v of ['2024-02-30', '2023-02-29', '10/05/2024']) {
+    test(`[BUG-19] rejeita data inexistente ou fora do formato ${JSON.stringify(v)}`, { tag: '@known-bug' }, async ({ request }) => {
+      await expectRejected(request, { date: v });
+    });
   }
 });
 
 test.describe('RN03 · Tipo (preventiva | corretiva | inspeção)', () => {
-  for (const t of ['preventiva', 'corretiva']) {
+  // O PDF escreve "inspeção"; o valor do contrato é "inspecao" (é o que o <select> da UI envia).
+  // A API responde 400 "Tipo de revisão inválido" para "inspeção" com acento (ver relatório, Observações).
+  for (const t of ['preventiva', 'corretiva', 'inspecao']) {
     test(`aceita type=${t}`, async ({ request }) => { await expectAccepted(request, { type: t }); });
   }
-  test('aceita o tipo "inspeção" (grafia a confirmar no DevTools)', async ({ request }) => {
-    // O PDF escreve "inspeção". Se a API usar outra grafia, registrar a divergência.
-    await expectAccepted(request, { type: 'inspeção' });
-  });
   for (const t of ['outro', '', 'PREVENTIVA', 'preventiva ', 123]) {
     test(`rejeita type=${JSON.stringify(t)}`, async ({ request }) => { await expectRejected(request, { type: t }); });
   }
@@ -80,11 +90,17 @@ test.describe('RN04 · Troca de óleo (tipo e quantidade; 0 < qtd ≤ 10)', () =
   for (const q of [0.1, 1, 9.9, 10]) {
     test(`aceita oilQuantity=${q}`, async ({ request }) => { await expectAccepted(request, oil({ oilQuantity: q })); });
   }
-  for (const q of [0, -1, 10.01, 11, 'abc', null]) {
+  for (const q of [0, -1, 10.01, 11, 'abc']) {
     test(`rejeita oilQuantity=${JSON.stringify(q)}`, async ({ request }) => { await expectRejected(request, oil({ oilQuantity: q })); });
   }
-  test('rejeita troca de óleo sem tipo de óleo', async ({ request }) => { await expectRejected(request, oil({ oilType: '' })); });
-  test('rejeita troca de óleo sem tipo nem quantidade', async ({ request }) => {
+  // Expõe o BUG-20: com oilChanged=true, tipo e quantidade não são exigidos.
+  test('[BUG-20] rejeita troca de óleo sem quantidade', { tag: '@known-bug' }, async ({ request }) => {
+    await expectRejected(request, oil({ oilQuantity: null }));
+  });
+  test('[BUG-20] rejeita troca de óleo sem tipo de óleo', { tag: '@known-bug' }, async ({ request }) => {
+    await expectRejected(request, oil({ oilType: '' }));
+  });
+  test('[BUG-20] rejeita troca de óleo sem tipo nem quantidade', { tag: '@known-bug' }, async ({ request }) => {
     await expectRejected(request, oil({ oilType: '', oilQuantity: null }));
   });
   test('sem troca de óleo, tipo e quantidade não são exigidos', async ({ request }) => {
@@ -100,16 +116,11 @@ test.describe('RN05 · Observações (opcionais, máx. 300, sem truncar)', () =>
       expect(body.notes.length, `notes com ${n} caracteres foram alteradas`).toBe(n);
     }
   });
-  test('301 caracteres deve gerar validação, nunca truncamento silencioso', async ({ request }) => {
-    const res = await postRevision(request, h, validRevision({ notes: S301 }));
-    if (res.status() === 201) {
-      const saved = await res.json();
-      expect(saved.notes.length, 'aceitou 301 e guardou menos: truncamento silencioso').toBe(301);
-      throw new Error('301 caracteres foram aceitos; RN05 pede validação (4xx).');
-    }
-    expect(isClientError(res.status())).toBe(true);
+  // Expõe o BUG-21: acima de 300 a API responde 201 e corta o texto em 300 sem avisar.
+  test('[BUG-21] 301 caracteres deve gerar validação, nunca truncamento silencioso', { tag: '@known-bug' }, async ({ request }) => {
+    await expectRejected(request, { notes: S301 });
   });
-  test('rejeita observação muito longa (5000 caracteres)', async ({ request }) => {
+  test('[BUG-21] rejeita observação muito longa (5000 caracteres)', { tag: '@known-bug' }, async ({ request }) => {
     await expectRejected(request, { notes: 'a'.repeat(5000) });
   });
   test('300 caracteres sozinhos não são alterados no GET', async ({ request }) => {
@@ -150,16 +161,28 @@ test.describe('RN06 · Estados e histórico', () => {
     expect(isClientError(put.status())).toBe(true);
   });
 
-  test('ao concluir via PUT, as RN01–RN05 também valem (km inválido + data futura)', async ({ request }) => {
+  test('[BUG-18] ao concluir rascunho via PUT, km negativo é recusado', { tag: '@known-bug' }, async ({ request }) => {
+    // Expõe o BUG-18 também no PUT.
     const { body } = await createDraft(request, h);
     const put = await request.put(`revisions/${body.id}`, {
       headers: h,
-      data: { status: 'completed', mileage: -5, date: isoDate(1), type: 'preventiva' },
+      data: { status: 'completed', mileage: -5, date: '2024-05-10', type: 'preventiva' },
     });
-    expect(isClientError(put.status())).toBe(true);
+    expect(isClientError(put.status()), `veio ${put.status()}`).toBe(true);
   });
 
-  test('revisão concluída não pode ser editada', async ({ request }) => {
+  test('[BUG-02] ao concluir rascunho via PUT, data futura é recusada', { tag: '@known-bug' }, async ({ request }) => {
+    // Expõe o BUG-02 também no PUT.
+    const { body } = await createDraft(request, h);
+    const put = await request.put(`revisions/${body.id}`, {
+      headers: h,
+      data: { status: 'completed', mileage: 1000, date: isoDate(1), type: 'preventiva' },
+    });
+    expect(isClientError(put.status()), `veio ${put.status()}`).toBe(true);
+  });
+
+  test('[BUG-22] revisão concluída não pode ser editada', { tag: '@known-bug' }, async ({ request }) => {
+    // Expõe o BUG-22: PUT numa concluída responde 200 e altera o registro.
     const { body } = await createCompleted(request, h);
     const put = await request.put(`revisions/${body.id}`, { headers: h, data: { mileage: 123 } });
     expect(isClientError(put.status()), `veio ${put.status()}`).toBe(true);
@@ -167,7 +190,8 @@ test.describe('RN06 · Estados e histórico', () => {
     expect(list.data.find((r: { id: number }) => r.id === body.id).mileage).toBe(50000);
   });
 
-  test('revisão concluída não pode voltar a rascunho', async ({ request }) => {
+  test('[BUG-23] revisão concluída não pode voltar a rascunho', { tag: '@known-bug' }, async ({ request }) => {
+    // Expõe o BUG-23: PUT {status:"draft"} numa concluída responde 200.
     const { body } = await createCompleted(request, h);
     const put = await request.put(`revisions/${body.id}`, { headers: h, data: { status: 'draft' } });
     expect(isClientError(put.status()), `veio ${put.status()}`).toBe(true);
