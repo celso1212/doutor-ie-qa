@@ -106,6 +106,32 @@ export class RevisionPage {
   items = () => this.page.getByTestId('revision-list').getByTestId('revision-item');
   emptyHistory = () => this.page.getByTestId('revision-empty');
 
+  /**
+   * Clica em "Salvar rascunho" ou "Concluir revisão" e só retorna quando o resultado
+   * estiver na tela: ou a mensagem de erro (bloqueou), ou o histórico já redesenhado (salvou).
+   *
+   * Por quê: no app, salvar = POST/PUT → limpa o formulário → GET → redesenha a lista.
+   * Uma asserção sobre o estado ANTERIOR (ex.: "continua Concluída") passaria na lista
+   * antiga, antes do redesenho. Para evitar o falso positivo, os itens atuais são marcados
+   * como "stale" e esperamos que todos sejam substituídos.
+   */
+  async submit(button: Locator) {
+    await this.page.getByTestId('revision-list').evaluate((list) =>
+      list.querySelectorAll('[data-testid="revision-item"]').forEach((el) => el.setAttribute('data-stale', '')),
+    );
+    const saved = this.page
+      .waitForResponse((r) => /\/api\/(vehicles\/\d+\/revisions|revisions\/\d+)$/.test(r.url()) && ['POST', 'PUT'].includes(r.request().method()))
+      .then((r) => r.ok());
+    const blockedOnScreen = this.error().waitFor({ state: 'visible' }).then(() => false);
+    await button.click();
+    if (!(await Promise.race([saved, blockedOnScreen]))) {
+      await expect(this.error()).toBeVisible();
+      return;
+    }
+    await expect(this.items().first()).toBeVisible();
+    await expect(this.page.locator('[data-testid="revision-item"][data-stale]')).toHaveCount(0);
+  }
+
   /** A partir do manual aberto, entra na tela "Revisão do veículo". */
   async openFromManual() {
     await this.page.getByTestId('start-review').click();
