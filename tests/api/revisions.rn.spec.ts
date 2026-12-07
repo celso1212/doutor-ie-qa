@@ -199,16 +199,15 @@ test.describe('RN06 · Estados e histórico', () => {
     expect(list.data.find((r: { id: number }) => r.id === body.id).status).toBe('completed');
   });
 
-  test('histórico exibe as revisões mais recentes primeiro', async ({ request }) => {
+  test('[BUG-24] histórico exibe as revisões mais recentes (pela data) primeiro', { tag: '@known-bug' }, async ({ request }) => {
+    // Expõe o BUG-24: a lista segue a ordem de cadastro, não a data da revisão.
+    // As datas são cadastradas fora de ordem de propósito, para distinguir os dois critérios.
     const hh = sessionHeaders();
-    const ids: number[] = [];
-    for (const date of ['2024-01-01', '2024-02-01', '2024-03-01']) {
-      const { body } = await createCompleted(request, hh, { date });
-      ids.push(body.id);
+    for (const date of ['2024-03-01', '2023-01-01', '2024-06-01']) {
+      await createCompleted(request, hh, { date });
     }
     const list = await (await request.get('vehicles/1/revisions', { headers: hh })).json();
-    const returned = list.data.map((r: { id: number }) => r.id);
-    expect(returned).toEqual([...ids].reverse());
+    expect(list.data.map((r: { date: string }) => r.date)).toEqual(['2024-06-01', '2024-03-01', '2023-01-01']);
   });
 
   test('status inválido é rejeitado', async ({ request }) => {
