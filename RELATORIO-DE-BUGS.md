@@ -298,6 +298,7 @@
   PUT /revisions/112 {"status":"completed","mileage":-5,"date":"2024-05-10","type":"preventiva"} -> 200 {...,"mileage":-5,"status":"completed"}
   ```
 - Pela tela (07/12/2026): com data 10/05/2024 e tipo Preventiva, digitar `-1` ou `1000000` e clicar em "Concluir revisão" salva sem nenhuma mensagem. O histórico mostra "Preventiva 10/05/2024 · -1 km Concluída". Print: `evidencias/ui-rn01-km-negativo.png`. Já `1.5` é bloqueado com "Quilometragem deve ser um número inteiro".
+- Exploração manual (07/12/2026): também reproduzi o defeito à mão. Numa nova revisão pela tela, informei a quilometragem `-90` e a revisão foi salva com a quilometragem negativa, sem nenhuma mensagem de validação.
 - Observação: `1.5`, `"abc"`, `null` e `""` são recusados corretamente (`400`). Ou seja, a API valida o tipo, mas não a faixa.
 
 ### [BUG-19] Data inexistente ou fora do formato é aceita (viola RN02)
