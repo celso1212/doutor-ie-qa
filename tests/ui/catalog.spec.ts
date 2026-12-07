@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { LoginPage, CatalogPage } from './pages';
+import { LoginPage, CatalogPage, ManualPage } from './pages';
 
 test.describe('UI · Login, catálogo e favoritos', () => {
   test.beforeEach(async ({ page }) => {
@@ -11,45 +11,64 @@ test.describe('UI · Login, catálogo e favoritos', () => {
     const catalog = new CatalogPage(page);
 
     await login.login();
-    await expect(catalog.search()).toBeVisible();
+    await expect(catalog.cards()).toHaveCount(8);
 
     // abrir o manual do Onix
     await catalog.openManual('Chevrolet Onix');
-    await expect(page.getByText(/Chevrolet Onix/).first()).toBeVisible();
+    await expect(new ManualPage(page).startReview()).toBeVisible();
 
     // voltar ao catálogo e favoritar o Ford Ka
-    await page.getByText('Catálogo', { exact: true }).click();
-    const before = await catalog.favoritesCount();
+    await catalog.navCatalog().click();
+    await expect(catalog.favoritesBadge()).toHaveText('0');
     await catalog.favoriteButton('Ford Ka').click();
-    await expect.poll(() => catalog.favoritesCount()).not.toBe(before);
+    await expect(catalog.favoriteButton('Ford Ka')).toHaveText('★');
+    await expect(catalog.favoritesBadge()).toHaveText('1');
   });
 
   test('negativo: login com e-mail inexistente exibe erro e não entra', async ({ page }) => {
     const login = new LoginPage(page);
     await login.login('naoexiste@x.com', 'Teste123');
-    await expect(page.getByText(/inválid/i)).toBeVisible();
-    await expect(new CatalogPage(page).search()).toHaveCount(0);
+    await expect(login.error()).toHaveText('E-mail ou senha inválidos.');
+    await expect(new CatalogPage(page).view()).toBeHidden();
   });
 
   test('[BUG-01] login com senha errada deve ser recusado', { tag: '@known-bug' }, async ({ page }) => {
     // Expõe o BUG-01: o sistema aceita qualquer senha.
     const login = new LoginPage(page);
     await login.login('qa@doutor-ie.com', 'senha-errada');
-    await expect(new CatalogPage(page).search()).toHaveCount(0);
+    await expect(login.error()).toHaveText('E-mail ou senha inválidos.');
+    await expect(new CatalogPage(page).view()).toBeHidden();
   });
 
   test('borda: busca sem resultado não lista veículos', async ({ page }) => {
     await new LoginPage(page).login();
     const catalog = new CatalogPage(page);
     await catalog.search().fill('zzzxxx');
-    await expect(catalog.manualButtons()).toHaveCount(0);
+    await expect(catalog.cards()).toHaveCount(0);
+    await expect(catalog.emptyState()).toHaveText('Nenhum veículo encontrado.');
   });
 
   test('busca por modelo filtra o catálogo', async ({ page }) => {
     await new LoginPage(page).login();
     const catalog = new CatalogPage(page);
-    await catalog.search().fill('onix');
-    await expect(catalog.manualButtons()).toHaveCount(1);
-    await expect(page.getByText('Chevrolet Onix')).toBeVisible();
+    await catalog.search().fill('Onix');
+    await expect(catalog.titles()).toHaveText(['Chevrolet Onix']);
+  });
+
+  test('busca por marca lista todos os modelos da marca', async ({ page }) => {
+    await new LoginPage(page).login();
+    const catalog = new CatalogPage(page);
+    await catalog.search().fill('Chevrolet');
+    await expect(catalog.titles()).toHaveText(['Chevrolet Onix', 'Chevrolet Cruze']);
+  });
+
+  test('[BUG-17] busca deve ignorar maiúsculas/minúsculas', { tag: '@known-bug' }, async ({ page }) => {
+    // Expõe o BUG-17: "Onix" encontra o veículo, mas "onix" e "ONIX" não.
+    await new LoginPage(page).login();
+    const catalog = new CatalogPage(page);
+    for (const termo of ['onix', 'ONIX']) {
+      await catalog.search().fill(termo);
+      await expect(catalog.titles(), `busca por "${termo}"`).toHaveText(['Chevrolet Onix']);
+    }
   });
 });
