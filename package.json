@@ -1,0 +1,18 @@
+{
+  "name": "doutor-ie-qa",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Teste técnico de QA - Doutor-IE (Playwright)",
+  "scripts": {
+    "test": "playwright test",
+    "test:ui": "playwright test --project=ui",
+    "test:api": "playwright test --project=api",
+    "test:stable": "playwright test --grep-invert @known-bug",
+    "test:bugs": "playwright test --grep @known-bug",
+    "test:headed": "playwright test --project=ui --headed",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0"
+  }
+}

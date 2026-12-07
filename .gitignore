@@ -1,0 +1,14 @@
+# Material de apoio local (enunciado, prompt, zip original)
+_contexto/
+
+# Dependências
+node_modules/
+
+# Saídas do Playwright
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# Sistema
+.DS_Store
