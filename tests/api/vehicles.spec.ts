@@ -68,6 +68,20 @@ test.describe('API · Veículos (contrato)', () => {
     expect([400, 404]).toContain(res.status());
   });
 
+  test('[BUG-16] capacidade de óleo do Fiat Argo deve estar numa faixa plausível', { tag: '@known-bug' }, async ({ request }) => {
+    // Expõe o BUG-16: engineOil.capacityLiters = 45 (os demais veículos ficam entre 3.2 e 4.5).
+    const specs = await (await request.get('vehicles/3/specs')).json();
+    expect(specs.engineOil.capacityLiters).toBeGreaterThan(0);
+    expect(specs.engineOil.capacityLiters).toBeLessThanOrEqual(10);
+  });
+
+  test('[BUG-26] rota inexistente da API deve retornar 404 em JSON', { tag: '@known-bug' }, async ({ request }) => {
+    // Expõe o BUG-26: GET em rota não mapeada devolve 200 com o index.html da tela.
+    const res = await request.get('rota-que-nao-existe');
+    expect(res.status()).toBe(404);
+    expect(res.headers()['content-type']).toContain('application/json');
+  });
+
   test('[BUG-04] torque da vela do Onix deve estar numa faixa plausível', { tag: '@known-bug' }, async ({ request }) => {
     // Expõe o BUG-04: o valor retornado é 200 Nm (esperado algo próximo de 25 Nm).
     const specs = await (await request.get('vehicles/1/specs')).json();
