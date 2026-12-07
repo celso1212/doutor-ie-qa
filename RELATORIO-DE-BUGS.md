@@ -1,0 +1,168 @@
+# Relatório de Bugs — Doutor-IE (sandbox)
+
+- **Autor:** Celso Ronaldo
+- **Data dos testes:** 07/12/2026
+- **Ambiente:** macOS (Apple Silicon), executável `Doutor-IE-QA-test-macos-arm64`, `http://localhost:3000`
+- **Ferramentas:** navegador + DevTools (UI), `curl` (API)
+
+> Convenção: `BASE=http://localhost:3000/api` e `SID="X-Session-Id: celso-qa-01"`.
+> Todos os bugs abaixo foram reproduzidos com evidência. Itens ainda não executados estão em "Pendente de verificação" no final.
+
+## Resumo
+
+| ID | Título | Severidade | Onde |
+|---|---|---|---|
+| BUG-01 | Login aceita senha errada ou ausente | Crítica | POST /login + tela |
+| BUG-02 | Revisão concluída aceita data futura (RN02) | Alta | Tela de revisão (e API, a confirmar) |
+| BUG-03 | Paginação de veículos pula a primeira página | Média | GET /vehicles |
+| BUG-04 | Torque da vela do Onix com valor implausível (200 Nm) | Alta | GET /vehicles/:id e /specs |
+| BUG-05 | Veículo inexistente ou id inválido retorna 200 `{}` | Média | GET /vehicles/:id |
+| BUG-06 | Favoritos aceita veículo duplicado | Média | POST /favorites |
+| BUG-07 | Favoritos aceita veículo inexistente, id inválido e body vazio | Média | POST /favorites |
+| BUG-08 | `limit` muito alto retorna lista vazia (mesma causa provável do BUG-03) | Média | GET /vehicles |
+| BUG-09 | Revisão concluída aceita data muito antiga (ano 1000) | Baixa | Tela de revisão |
+| BUG-10 | Parâmetros de paginação inválidos são tratados sem erro | Baixa | GET /vehicles |
+| BUG-11 | Remover favorito inexistente retorna 200 e altera o contador | Baixa | DELETE /favorites/:id |
+| BUG-12 | `/specs` retorna campos fora do contrato documentado | Baixa | GET /vehicles/:id/specs |
+
+---
+
+### [BUG-01] Login aceita senha errada ou ausente
+- Severidade: Crítica
+- Onde: `POST /api/login` e tela de login
+- Passos para reproduzir:
+  1. Enviar `POST /api/login` com `{"email":"qa@doutor-ie.com","password":"errada"}`.
+  2. Repetir com `{"email":"qa@doutor-ie.com"}` (sem o campo `password`).
+  3. Na tela, entrar com o e-mail e a senha em branco, ou com `lalala`.
+- Resultado esperado: `401` com "Credenciais inválidas" (ou `400` quando falta o campo).
+- Resultado obtido: `200 OK` com `{"token":"session-token-1","name":"Usuario QA",...}`. Somente e-mail inexistente (`naoexiste@x.com`), body `{}` e e-mail malformado (`abc`) retornam 401. Ou seja, a senha nunca é validada.
+- Evidência:
+  ```
+  curl -si -X POST $BASE/login -H "Content-Type: application/json" -d '{"email":"qa@doutor-ie.com"}'
+  HTTP/1.1 200 OK
+  {"token":"session-token-1","name":"Usuario QA","email":"qa@doutor-ie.com"}
+  ```
+  DevTools (Network → login → Payload `{email: "qa@doutor-ie.com", password: "lalala"}`) com status 200.
+
+### [BUG-02] Revisão concluída aceita data futura (viola RN02)
+- Severidade: Alta
+- Onde: Tela "Realizar revisão" (campo "Data da revisão")
+- Passos para reproduzir:
+  1. Abrir o manual do Chevrolet Onix → Realizar revisão.
+  2. Preencher quilometragem `12`, tipo `Corretiva`, data `12/01/3500`.
+  3. Clicar em "Concluir revisão".
+- Resultado esperado: validação recusando a conclusão, pois a data nunca pode estar no futuro (RN02).
+- Resultado obtido: a revisão é salva como **Concluída** com data 12/01/3500 e aparece no histórico.
+- Evidência: print do histórico mostrando "Corretiva · 12/01/3500 · 12 km — Concluída".
+- Observação: a verificação equivalente direto na API (POST com data futura) ainda está pendente, para saber se a validação falta só no front ou também no back.
+
+### [BUG-03] Paginação de veículos pula a primeira página
+- Severidade: Média
+- Onde: `GET /api/vehicles?page=&limit=`
+- Passos para reproduzir:
+  1. `curl -s "$BASE/vehicles?page=1&limit=5"`
+  2. `curl -s "$BASE/vehicles?page=2&limit=5"`
+- Resultado esperado: página 1 com os ids 1 a 5 e página 2 com os ids 6 a 8 (`total: 8`).
+- Resultado obtido: página 1 retorna só os ids 6, 7 e 8; página 2 retorna `data: []`. Os veículos 1 a 5 nunca aparecem quando se pagina. Indício de deslocamento (offset calculado como `page * limit` em vez de `(page - 1) * limit`).
+- Evidência:
+  ```
+  GET /vehicles?page=1&limit=5 → {"total":8,"page":1,"limit":5,"data":[{"id":6,...},{"id":7,...},{"id":8,...}]}
+  GET /vehicles?page=2&limit=5 → {"total":8,"page":2,"limit":5,"data":[]}
+  ```
+- Observação: a paginação consta apenas na "Referência da API" do PDF (não é uma RN). A tela de catálogo não usa paginação e chama `/vehicles` sem parâmetros, que retorna os 8 veículos corretamente. Por isso o usuário final não percebe o problema hoje, e ele só afeta clientes que consumam a API paginada. É a razão da severidade Média.
+
+### [BUG-04] Torque da vela do Onix com valor implausível (200 Nm)
+- Severidade: Alta (aplicação de manual técnico com dado incorreto)
+- Onde: `GET /api/vehicles/1` e `GET /api/vehicles/1/specs`
+- Passos para reproduzir:
+  1. `curl -si "$BASE/vehicles/1/specs"`
+- Resultado esperado: torque de vela na faixa típica (o exemplo da referência da API do PDF mostra `25`).
+- Resultado obtido: `"sparkPlugTorqueNm":200`. Esse valor está muito acima do normal para velas e pode causar dano ao cabeçote se seguido.
+- Evidência: `{"sparkPlugTorqueNm":200,"wheelNutTorqueNm":103,"engineOil":{"type":"5W-30","capacityLiters":3.5},...}`
+- Observação: o PDF diz que os valores dos exemplos são ilustrativos, então este bug é uma suspeita forte e vale validar com a tela e os demais veículos.
+
+### [BUG-05] Veículo inexistente ou id inválido retorna 200 com `{}`
+- Severidade: Média
+- Onde: `GET /api/vehicles/:id`
+- Passos para reproduzir:
+  1. `curl -si "$BASE/vehicles/99999"`
+  2. `curl -si "$BASE/vehicles/abc"`
+- Resultado esperado: `404` (inexistente) e `400` ou `404` (id inválido).
+- Resultado obtido: `200 OK` com corpo `{}` nos dois casos. É inconsistente com `POST /vehicles/99999/revisions`, que retorna `404 {"error":"Veículo não encontrado"}`.
+- Evidência: `HTTP/1.1 200 OK ... Content-Length: 2 ... {}`
+
+### [BUG-06] Favoritos aceita veículo duplicado
+- Severidade: Média
+- Onde: `POST /api/favorites`
+- Passos para reproduzir:
+  1. `curl -si -X POST $BASE/favorites -H "$SID" -H "Content-Type: application/json" -d '{"vehicleId":1}'` (duas vezes)
+- Resultado esperado: segunda chamada recusada (409) ou tratada de forma idempotente (`count` continua 1).
+- Resultado obtido: as duas retornam `201` e o contador sobe de 1 para 2.
+- Evidência: `{"vehicleId":1,"count":1}` e depois `{"vehicleId":1,"count":2}`.
+
+### [BUG-07] Favoritos aceita veículo inexistente, id inválido e body vazio
+- Severidade: Média
+- Onde: `POST /api/favorites`
+- Passos para reproduzir:
+  1. Enviar `{"vehicleId":99999}`, `{"vehicleId":"abc"}` e `{}`.
+- Resultado esperado: `404` para veículo inexistente e `400` para id inválido ou ausente.
+- Resultado obtido: `201 Created` nos três casos e o `count` aumenta (3, 4 e 5). O último retorna `{"count":5}` sem `vehicleId`.
+- Evidência: `{"vehicleId":99999,"count":3}`, `{"vehicleId":"abc","count":4}`, `{"count":5}`.
+
+### [BUG-08] `limit` muito alto retorna lista vazia
+- Severidade: Média
+- Onde: `GET /api/vehicles?limit=99999`
+- Passos para reproduzir:
+  1. `curl -si "$BASE/vehicles?limit=99999"`
+- Resultado esperado: retornar todos os 8 veículos, ou limitar a um máximo documentado.
+- Resultado obtido: `200` com `data: []` (e `limit:99999` ecoado).
+- Evidência: `{"total":8,"page":1,"limit":99999,"data":[]}`
+- Observação: provavelmente tem a mesma causa raiz do BUG-03 (offset calculado como `page * limit`, o que com `limit` alto pula todos os itens). Se o time corrigir o offset, vale reexecutar este caso.
+
+### [BUG-09] Revisão concluída aceita data muito antiga (ano 1000)
+- Severidade: Baixa
+- Onde: Tela "Realizar revisão" (campo "Data da revisão")
+- Passos para reproduzir:
+  1. Preencher quilometragem `0`, tipo `Inspeção`, data `31/05/1000` e concluir.
+- Resultado esperado: idealmente rejeitar datas impossíveis para um veículo (por exemplo, anteriores ao ano de fabricação).
+- Resultado obtido: revisão salva como Concluída.
+- Evidência: print do histórico "Inspeção · 31/05/1000 · 0 km — Concluída".
+- Observação: a RN02 só proíbe data futura e não define limite mínimo. Registrado como comportamento questionável, a confirmar com o time de produto.
+
+### [BUG-10] Parâmetros de paginação inválidos são tratados sem erro
+- Severidade: Baixa
+- Onde: `GET /api/vehicles`
+- Passos para reproduzir:
+  1. `?page=-1`, `?page=0`, `?limit=0`, `?limit=abc`
+- Resultado esperado: `400` com mensagem clara, ou comportamento consistente e documentado.
+- Resultado obtido: `page=0`, `limit=0` e `limit=abc` caem silenciosamente em `page=1, limit=5`. Já `page=-1` retorna 200 com `page:-1` e `data: []`. O tratamento é inconsistente entre os casos.
+- Evidência: `{"total":8,"page":-1,"limit":5,"data":[]}`
+
+### [BUG-11] Remover favorito inexistente retorna 200 e altera o contador
+- Severidade: Baixa
+- Onde: `DELETE /api/favorites/:id`
+- Passos para reproduzir:
+  1. `curl -si -X DELETE $BASE/favorites/1 -H "$SID"` (duas vezes seguidas)
+- Resultado esperado: a segunda chamada retorna `404`, ou o contador não muda.
+- Resultado obtido: as duas retornam `200` e o contador cai de 4 para 3. Isso é consequência do BUG-06 (duplicados), mas a API também não diferencia "removido" de "não existia".
+- Evidência: `{"count":4}` e depois `{"count":3}`.
+
+### [BUG-12] `/specs` retorna campos fora do contrato documentado
+- Severidade: Baixa
+- Onde: `GET /api/vehicles/:id/specs`
+- Passos para reproduzir:
+  1. `curl -si "$BASE/vehicles/1/specs"`
+- Resultado esperado: apenas as especificações técnicas descritas na referência da API.
+- Resultado obtido: além dos campos do contrato, retorna `wheelNutTorqueNm` e o array `electrical`, que a documentação lista no detalhe do veículo e não no `/specs`.
+- Evidência: resposta contendo `"electrical":[{"fuse":"F1","ampere":10,"circuit":"Faróis baixos"},...]`.
+
+---
+
+## Pendente de verificação
+
+Ainda **não** executado ou sem evidência conclusiva. Não são bugs confirmados.
+
+- **Autenticação nos demais endpoints:** nenhum `curl` enviou `Authorization` e todos responderam normalmente. Confirmar se o PDF exige token e testar sem token e com token inválido.
+- **RN01 a RN06 pela API** (POST/PUT de revisões, com `status` = `draft` | `completed`; campos `mileage`, `date`, `type`, `oilChanged`, `oilType`, `oilQuantity`, `notes`): valores-limite de quilometragem (-1, 0, 999999, 1000000, decimal, texto), data futura via API, tipos aceitos (`preventiva`, `corretiva`, `inspeção`), óleo (qtd 0, 0.1, 10, 10.01), observações com 300 e 301 caracteres (verificar truncamento silencioso), edição de revisão concluída, retorno de concluída para rascunho, conclusão de rascunho incompleto.
+- **Ordem do histórico (RN06):** no print, o item de 12/01/3500 aparece antes do de 31/05/1000. Confirmar se a ordenação segue a criação ou a data e se atende "mais recentes primeiro".
+- **Observação "4e" no histórico:** a revisão de 12/01/3500 exibe o texto "4e" abaixo da data; validar se é o conteúdo digitado nas observações ou um defeito de exibição.
