@@ -29,12 +29,15 @@
 | BUG-15 | Manual exibe a capacidade do tanque 10 vezes menor que a real | Média | Tela do manual (todos os veículos) |
 | BUG-16 | Capacidade de óleo do Fiat Argo com valor implausível (45 L) | Média | GET /vehicles/3/specs + tela do manual |
 | BUG-17 | Busca do catálogo diferencia maiúsculas de minúsculas | Média | Tela de catálogo |
-| BUG-18 | Quilometragem fora de 0–999999 é aceita como Concluída (RN01) | Alta | POST/PUT de revisões |
+| BUG-18 | Quilometragem fora de 0–999999 é aceita como Concluída (RN01) | Alta | Tela de revisão + POST/PUT de revisões |
 | BUG-19 | Data inexistente ou fora do formato é aceita (RN02) | Média | POST de revisões |
-| BUG-20 | Troca de óleo marcada sem tipo e/ou quantidade é aceita (RN04) | Alta | POST de revisões |
-| BUG-21 | Observações acima de 300 caracteres são truncadas em silêncio (RN05) | Alta | POST de revisões |
-| BUG-22 | Revisão concluída pode ser editada (RN06) | Alta | PUT /revisions/:id |
-| BUG-23 | Revisão concluída pode voltar a rascunho (RN06) | Alta | PUT /revisions/:id |
+| BUG-20 | Troca de óleo marcada sem tipo e/ou quantidade é aceita (RN04) | Alta | Tela de revisão + POST de revisões |
+| BUG-21 | Observações acima de 300 caracteres são truncadas em silêncio (RN05) | Alta | Tela de revisão + POST de revisões |
+| BUG-22 | Revisão concluída pode ser editada (RN06) | Alta | Tela de revisão (botão Editar) + PUT /revisions/:id |
+| BUG-23 | Revisão concluída pode voltar a rascunho (RN06) | Alta | Tela de revisão (botão Editar) + PUT /revisions/:id |
+| BUG-24 | Histórico ordena pela ordem de cadastro, não pela data da revisão (RN06) | Média | Tela de revisão + GET /vehicles/:id/revisions |
+| BUG-25 | API não exige autenticação e o token do login é fixo | Alta | Todos os endpoints de dados |
+| BUG-26 | Rota inexistente da API responde 200 com o HTML do app | Baixa | GET /api/* |
 
 ---
 
@@ -270,7 +273,7 @@
 
 ### [BUG-18] Quilometragem fora de 0–999999 é aceita como Concluída (viola RN01)
 - Severidade: Alta
-- Onde: `POST /api/vehicles/:id/revisions` e `PUT /api/revisions/:id` (ao concluir)
+- Onde: Tela "Realizar revisão", `POST /api/vehicles/:id/revisions` e `PUT /api/revisions/:id` (ao concluir)
 - Passos para reproduzir:
   1. `POST $BASE/vehicles/1/revisions` com `{"status":"completed","date":"2024-05-10","type":"preventiva","oilChanged":false,"mileage":-1}`.
   2. Repetir com `mileage` igual a `1000000`, `99999999` e `true`.
@@ -285,6 +288,7 @@
   mileage=true      -> 201 {"id":100,"mileage":1,...,"status":"completed"}
   PUT /revisions/112 {"status":"completed","mileage":-5,"date":"2024-05-10","type":"preventiva"} -> 200 {...,"mileage":-5,"status":"completed"}
   ```
+- Pela tela (07/12/2026): com data 10/05/2024 e tipo Preventiva, digitar `-1` ou `1000000` e clicar em "Concluir revisão" salva sem nenhuma mensagem. O histórico mostra "Preventiva 10/05/2024 · -1 km Concluída". Print: `evidencias/ui-rn01-km-negativo.png`. Já `1.5` é bloqueado com "Quilometragem deve ser um número inteiro".
 - Observação: `1.5`, `"abc"`, `null` e `""` são recusados corretamente (`400`). Ou seja, a API valida o tipo, mas não a faixa.
 
 ### [BUG-19] Data inexistente ou fora do formato é aceita (viola RN02)
@@ -305,7 +309,7 @@
 
 ### [BUG-20] Troca de óleo marcada sem tipo e/ou quantidade é aceita (viola RN04)
 - Severidade: Alta
-- Onde: `POST /api/vehicles/:id/revisions`
+- Onde: Tela "Realizar revisão" e `POST /api/vehicles/:id/revisions`
 - Passos para reproduzir:
   1. `POST` de revisão concluída válida com `"oilChanged":true,"oilType":"5W-30","oilQuantity":null`.
   2. Repetir com `"oilType":"","oilQuantity":3.5`, depois com os dois vazios e depois sem os campos.
@@ -318,11 +322,12 @@
   oilType "",      oilQuantity null -> 201 {"id":107,"oilChanged":true,"oilType":"","oilQuantity":null,...}
   sem oilType/oilQuantity           -> 201 {"id":108,"oilChanged":true,"oilType":"","oilQuantity":null,...}
   ```
+- Pela tela (07/12/2026): marcar "Houve troca de óleo", deixar tipo e/ou quantidade vazios e clicar em "Concluir revisão" salva sem mensagem. O histórico exibe "Óleo: não informado · — L" com status Concluída. Print: `evidencias/ui-rn04-oleo-sem-tipo-qtd.png`.
 - Observação: os limites de quantidade funcionam. `0`, `-1`, `10.01`, `11` e `"abc"` são recusados, e `0.1` e `10` são aceitos. Só a obrigatoriedade falha.
 
 ### [BUG-21] Observações acima de 300 caracteres são truncadas em silêncio (viola RN05)
 - Severidade: Alta
-- Onde: `POST /api/vehicles/:id/revisions`
+- Onde: Tela "Realizar revisão" (campo Observações) e `POST /api/vehicles/:id/revisions`
 - Passos para reproduzir:
   1. `POST` de revisão concluída válida com `notes` de 301 caracteres.
   2. Repetir com 5000 caracteres.
@@ -333,11 +338,12 @@
   notes com 301 caracteres  -> 201 id 109, len(notes) = 300, sem "errors"
   notes com 5000 caracteres -> 201 id 110, len(notes) = 300, sem "errors"
   ```
+- Pela tela (07/12/2026): o campo Observações não tem limite (`maxlength`) e aceita os 301 caracteres digitados. Ao concluir, nenhuma mensagem aparece, e o registro gravado tem 300 caracteres (conferido via `GET /vehicles/1/revisions` da mesma sessão).
 - Observação: com 299 e 300 caracteres o texto é preservado. O defeito é perda de dado sem aviso ao usuário.
 
 ### [BUG-22] Revisão concluída pode ser editada (viola RN06)
 - Severidade: Alta
-- Onde: `PUT /api/revisions/:id`
+- Onde: Tela "Realizar revisão" (botão "Editar" do histórico) e `PUT /api/revisions/:id`
 - Passos para reproduzir:
   1. Criar uma revisão concluída válida com `mileage` 50000.
   2. `PUT $BASE/revisions/:id` com `{"mileage":123}`.
@@ -348,38 +354,95 @@
   ```
   PUT /api/revisions/113 {"mileage":123} -> 200 {"id":113,"mileage":123,...,"status":"completed","updatedAt":"2026-12-07T17:16:53.892Z"}
   ```
-- Observação: a tela também oferece o botão "Editar" em itens Concluídos e entra em "Editando revisão #N". Falta verificar a edição pela UI (Fase 3).
+- Pela tela (07/12/2026): concluir uma revisão com 50000 km e clicar em "Editar" no item. O formulário entra em "Editando revisão #232". Trocar o km para 123 e clicar em "Concluir revisão" salva sem aviso, e o histórico passa a mostrar "Preventiva 10/05/2024 · 123 km Concluída". Print: `evidencias/ui-rn06-concluida-editada.png`.
 
 ### [BUG-23] Revisão concluída pode voltar a rascunho (viola RN06)
 - Severidade: Alta
-- Onde: `PUT /api/revisions/:id`
+- Onde: Tela "Realizar revisão" (botão "Editar" do histórico) e `PUT /api/revisions/:id`
 - Passos para reproduzir:
   1. Criar uma revisão concluída válida.
   2. `PUT $BASE/revisions/:id` com `{"status":"draft"}`.
   3. `GET $BASE/vehicles/1/revisions`.
 - Resultado esperado: `4xx`, e o status continua `completed`.
 - Resultado obtido: `200`, e o status passa a `draft`. A partir daí ela pode ser editada livremente e concluída de novo com outros dados.
+- Pela tela (07/12/2026): clicar em "Editar" numa revisão Concluída e depois em "Salvar rascunho" muda o item para "Rascunho". A API confirma `{"id":232,"status":"draft","mileage":123}`. Print: `evidencias/ui-rn06-concluida-virou-rascunho.png`.
 - Evidência (07/12/2026):
   ```
   PUT /api/revisions/113 {"status":"draft"} -> 200 {"id":113,...,"status":"draft",...}
   GET /api/vehicles/1/revisions             -> item 113: status "draft", mileage 123
   ```
 
+### [BUG-24] Histórico ordena pela ordem de cadastro, não pela data da revisão (viola RN06)
+- Severidade: Média
+- Onde: Tela "Realizar revisão", seção "Histórico de revisões", e `GET /api/vehicles/:id/revisions`
+- Passos para reproduzir:
+  1. No Chevrolet Onix, concluir três revisões nesta ordem: data 01/03/2024, depois 01/01/2023, depois 01/06/2024.
+  2. Ver o histórico.
+- Resultado esperado: "mais recentes primeiro" pela data da revisão, ou seja, 01/06/2024 → 01/03/2024 → 01/01/2023.
+- Resultado obtido: a lista segue a ordem de cadastro, da mais nova para a mais antiga: 01/06/2024 → **01/01/2023** → 01/03/2024. A API devolve a mesma ordem.
+- Evidência (07/12/2026):
+  ```
+  tela: ["Preventiva 01/06/2024 · 3 km", "Preventiva 01/01/2023 · 2 km", "Preventiva 01/03/2024 · 1 km"]
+  API : ["2024-06-01", "2023-01-01", "2024-03-01"]
+  ```
+  Print: `evidencias/ui-rn06-ordem-historico.png`.
+- Observação: explica o item de 12/01/3500 aparecendo antes do de 31/05/1000 no print original. Os dois tinham sido cadastrados nessa ordem. Interpretei "mais recentes" como data da revisão, que é a informação que o mecânico consulta.
+
+### [BUG-25] API não exige autenticação e o token do login é fixo
+- Severidade: Alta
+- Onde: `GET/POST/DELETE /api/favorites`, `GET/POST /api/vehicles/:id/revisions`, `PUT /api/revisions/:id` e demais endpoints
+- Passos para reproduzir:
+  1. `POST $BASE/login` duas vezes com as credenciais válidas, e uma vez com senha errada.
+  2. Sem fazer login, chamar `GET $BASE/favorites`, `POST $BASE/favorites` e `POST $BASE/vehicles/1/revisions` sem header `Authorization`.
+  3. Repetir com `Authorization: Bearer token-falso`.
+  4. Repetir sem `X-Session-Id`.
+- Resultado esperado: os endpoints de dados do usuário exigem um token válido emitido pelo login (`401` sem token ou com token inválido), e cada login gera um token próprio.
+- Resultado obtido: o login devolve sempre o mesmo token (`session-token-1`), que nenhum endpoint exige nem valida. Todas as chamadas respondem `200`/`201` sem login, sem token e com token falso. Sem `X-Session-Id`, os dados caem num espaço compartilhado por todos os clientes. O próprio front nunca envia `Authorization`: a "sessão" é só o `die_sid` gerado no navegador.
+- Evidência (07/12/2026):
+  ```
+  POST /api/login (2x, senha certa)  -> {"token":"session-token-1",...}
+  POST /api/login (senha "qualquer") -> {"token":"session-token-1",...}
+  GET  /api/favorites  (sem login/token/sid)     -> 200
+  POST /api/favorites  {"vehicleId":3} (idem)    -> 201 {"vehicleId":3,"count":1}
+  POST /api/vehicles/1/revisions {"status":"draft","mileage":1} (idem) -> 201 {"id":224,...}
+  GET  /api/favorites  Authorization: Bearer token-falso -> 200
+  ```
+- Observação: o PDF manda enviar `X-Session-Id` nas chamadas externas, mas não diz que os endpoints dispensam o token. Somado ao BUG-01, qualquer pessoa lê e altera favoritos e revisões de qualquer sessão cujo `X-Session-Id` conheça ou adivinhe.
+
+### [BUG-26] Rota inexistente da API responde 200 com o HTML do app
+- Severidade: Baixa
+- Onde: `GET /api/*` (qualquer rota não mapeada)
+- Passos para reproduzir:
+  1. `curl -si $BASE/naoexiste`
+  2. `curl -si $BASE/vehicles/1/naoexiste`
+- Resultado esperado: `404` em JSON (`{"error":"..."}`), como o resto da API.
+- Resultado obtido: `200` com `Content-Type: text/html`, devolvendo o `index.html` da tela. Um cliente da API recebe "sucesso" com um corpo que não é JSON.
+- Evidência (07/12/2026):
+  ```
+  GET /api/naoexiste            -> 200 text/html; charset=UTF-8  <!doctype html><html lang="pt-BR">...
+  GET /api/vehicles/1/naoexiste -> 200 text/html; charset=UTF-8  <!doctype html>...
+  POST /api/logout              -> 404 text/html  "Cannot POST /api/logout"
+  ```
+- Observação: em `POST` a rota inexistente dá `404`, mas em HTML (página padrão do Express). Em `GET` o fallback da SPA captura até as rotas de `/api`.
+
 ---
 
 ## Observações (não são bugs)
 
 - **Grafia do tipo "inspeção":** o PDF escreve `inspeção`, mas o valor aceito pela API é `inspecao`, sem acento. É o mesmo valor enviado pelo `<select>` da tela, que exibe o rótulo "Inspeção". `inspeção` com acento recebe `400 {"errors":["Tipo de revisão inválido"]}`. Tratei `inspecao` como o valor do contrato e não como defeito, porque tela e API são coerentes entre si.
+- **"4e" no histórico:** era o texto das observações. O item do histórico exibe as observações abaixo da data (ex.: "Concluída obs visível?"). Não é defeito de exibição.
+- **Recarregar a página (F5) volta para o login:** o front não guarda nenhum estado de login, só o `die_sid` em `localStorage`. Depois do novo login, favoritos e revisões continuam lá. É incômodo de usabilidade, mas o enunciado não define persistência de sessão, então não registrei como bug.
+- **"Sair" não chama a API:** o logout só troca de tela e limpa os campos. O `die_sid` continua no navegador, e quem entrar de novo naquele navegador vê os mesmos favoritos. É consequência direta do BUG-25 (não há sessão no servidor para invalidar).
+- **"← Voltar" do manual aberto pela tela de Favoritos leva ao Catálogo**, não de volta a Favoritos. É uma pequena inconsistência de navegação, mas não viola nenhuma regra do enunciado.
+- **Busca com acentos:** nenhum veículo do catálogo tem acento na marca ou no modelo, então o caso não se aplica. Os casos de maiúsculas/minúsculas e espaços estão no BUG-17.
 - **Quilometragem como string:** `"mileage":"500"` é aceito e convertido para `500`. A própria tela envia os números como string (`"mileage":"45000"`), então isso é o comportamento esperado do contrato.
 
 ---
 
 ## Pendente de verificação
 
-Ainda **não** executado ou sem evidência conclusiva. Não são bugs confirmados.
-
-- **Autenticação nos demais endpoints:** nenhum `curl` enviou `Authorization` e todos responderam normalmente. Confirmar se o PDF exige token e testar sem token e com token inválido.
-- **RN01 a RN06 pela UI:** pela API já estão cobertas (BUG-02 e BUG-18 a BUG-23). Falta conferir quais desses desvios a tela bloqueia ou deixa passar: km fora da faixa, óleo sem tipo/quantidade, 301 caracteres e edição de concluída pelo botão "Editar".
-- **Ordem do histórico (RN06):** no print, o item de 12/01/3500 aparece antes do de 31/05/1000. Confirmar se a ordenação segue a criação ou a data e se atende "mais recentes primeiro".
-- **Recarregar a página (F5) desloga o usuário:** depois do login, um reload volta para a tela de login (visto em 07/12/2026 durante a reprodução do BUG-14). Falta confirmar se isso é o comportamento pretendido do sandbox ou um defeito de persistência de sessão.
-- **Observação "4e" no histórico:** a revisão de 12/01/3500 exibe o texto "4e" abaixo da data; validar se é o conteúdo digitado nas observações ou um defeito de exibição.
+Nada pendente. Os itens desta seção foram verificados em 07/12/2026:
+- Autenticação nos demais endpoints → BUG-25.
+- RN01 a RN06 pela UI → confirmados na tela os BUG-18, BUG-20, BUG-21, BUG-22 e BUG-23. A tela bloqueia km decimal e quantidade de óleo fora de 0–10.
+- Ordem do histórico → BUG-24.
+- Recarregar a página desloga e texto "4e" → ver "Observações (não são bugs)".
