@@ -26,6 +26,9 @@
 | BUG-12 | `/specs` retorna campos fora do contrato documentado | Baixa | GET /vehicles/:id/specs |
 | BUG-13 | Ordenação por ano só funciona no primeiro clique (nunca ordena crescente) | Média | Tela de catálogo |
 | BUG-14 | Contador de favoritos no menu não diminui ao remover favorito | Média | Navbar (tela de catálogo e de favoritos) |
+| BUG-15 | Manual exibe a capacidade do tanque 10 vezes menor que a real | Média | Tela do manual (todos os veículos) |
+| BUG-16 | Capacidade de óleo do Fiat Argo com valor implausível (45 L) | Média | GET /vehicles/3/specs + tela do manual |
+| BUG-17 | Busca do catálogo diferencia maiúsculas de minúsculas | Média | Tela de catálogo |
 
 ---
 
@@ -198,6 +201,60 @@
   ```
   Prints: `evidencias/bug-contador-favoritos-1-com-favoritos.png` (2 favoritos, badge 2) e `evidencias/bug-contador-favoritos-2-lista-vazia.png` (lista vazia, badge 2).
 - Consequência: como o contador só aumenta, ciclos de favoritar e desfavoritar fazem o número passar do total de veículos que existem. O catálogo tem 8 veículos. Favoritar os 8, desfavoritar os 8 e favoritar os 8 de novo deixa o badge em `16`, com 8 estrelas cheias. A API devolveu `count` correto em toda a sequência: `1..8`, depois `7..0`, depois `1..8`. Na exploração manual, o badge chegou a `18`. Print: `evidencias/bug-contador-favoritos-3-maior-que-catalogo.png`.
+
+### [BUG-15] Manual exibe a capacidade do tanque 10 vezes menor que a real
+- Severidade: Média
+- Onde: Tela do manual, linha "Capacidade do tanque" (`data-testid="spec-fuel-tank"`)
+- Passos para reproduzir:
+  1. Fazer login e clicar em "Ver manual" no Chevrolet Onix.
+  2. Ver a seção "Fluidos", linha "Capacidade do tanque".
+- Resultado esperado: exibir o valor retornado pela API, `44 L`.
+- Resultado obtido: exibe `4,4 L`. O valor aparece dividido por 10 em todos os 8 veículos.
+- Evidência: `GET /api/vehicles/:id/specs` comparado com a tela, em 07/12/2026.
+  ```
+  veículo          API fuelTankLiters   tela
+  Chevrolet Onix   44                   4,4 L
+  Chevrolet Cruze  52                   5,2 L
+  Fiat Argo        48                   4,8 L
+  Volkswagen Gol   55                   5,5 L
+  Ford Ka          42                   4,2 L
+  Hyundai HB20     50                   5 L
+  Toyota Corolla   50                   5 L
+  Renault Kwid     38                   3,8 L
+  ```
+  Print: `evidencias/manual-onix.png`.
+- Observação: a API está correta, então o defeito é só de exibição. Um tanque de 4,4 L é implausível para qualquer carro de passeio.
+
+### [BUG-16] Capacidade de óleo do Fiat Argo com valor implausível (45 L)
+- Severidade: Média
+- Onde: `GET /api/vehicles/3/specs` (`engineOil.capacityLiters`) e tela do manual do Fiat Argo
+- Passos para reproduzir:
+  1. `curl -s "$BASE/vehicles/3/specs"`
+  2. Na tela, abrir "Ver manual" do Fiat Argo e ver a linha "Óleo do motor".
+- Resultado esperado: capacidade coerente com um motor 1.3, na faixa dos outros veículos do catálogo (3,2 L a 4,5 L).
+- Resultado obtido: `"engineOil":{"type":"5W-40","capacityLiters":45}`. A tela exibe "5W-40 · 45 L". Os outros 7 veículos ficam entre 3.2 e 4.5. O valor parece ter perdido a casa decimal (4.5).
+- Evidência: resposta da API acima e print `evidencias/manual-argo.png`.
+- Observação: é o mesmo tipo de defeito do BUG-04 (dado técnico implausível no manual). Este fica como Média porque o erro é grosseiro demais para passar despercebido por um mecânico. O torque de 200 Nm, por outro lado, pode ser aplicado e danificar a peça.
+
+### [BUG-17] Busca do catálogo diferencia maiúsculas de minúsculas
+- Severidade: Média
+- Onde: Tela de catálogo, campo "Buscar por marca ou modelo..." (`data-testid="search-input"`)
+- Passos para reproduzir:
+  1. Fazer login.
+  2. Digitar `onix` na busca.
+  3. Repetir com `Onix`.
+- Resultado esperado: a busca ignora maiúsculas e minúsculas, e `onix`, `Onix` e `ONIX` encontram o Chevrolet Onix.
+- Resultado obtido: só a grafia exata funciona. `onix` mostra "Nenhum veículo encontrado.".
+- Evidência (lida da tela com Playwright, em 07/12/2026):
+  ```
+  "Onix" -> Chevrolet Onix       "onix" / "ONIX"  -> nenhum
+  "Chevrolet" -> Onix, Cruze     "chevrolet"      -> nenhum
+  "Argo" -> Fiat Argo            "argo"           -> nenhum
+  "HB20" -> Hyundai HB20         "hb20"           -> nenhum
+  "Onix " (espaço no fim) -> nenhum
+  ```
+  Prints: `evidencias/bug-busca-minusculas-onix.png` (sem resultado) e `evidencias/bug-busca-Onix-ok.png` (com resultado).
+- Observação: a busca é feita só no front, sem nenhuma chamada à API ao digitar. O espaço no fim do termo também não é removido.
 
 ---
 
