@@ -53,6 +53,14 @@ test.describe('API · Veículos (contrato)', () => {
     expect(body.data.map((v: { id: number }) => v.id)).toEqual([6, 7, 8]);
   });
 
+  test('[BUG-10] page=-1 deve ter o mesmo tratamento de page=0 (400 ou volta para a página 1)', { tag: '@known-bug' }, async ({ request }) => {
+    // Expõe o BUG-10: page=0 volta para page=1, mas page=-1 responde 200 com {"page":-1,"data":[]}.
+    const res = await request.get('vehicles?page=-1');
+    if (res.status() === 400) return;
+    expect(res.status()).toBe(200);
+    expect((await res.json()).page).toBe(1);
+  });
+
   test('[BUG-08] limit=99999 deve retornar todos os veículos', { tag: '@known-bug' }, async ({ request }) => {
     const body = await (await request.get('vehicles?limit=99999')).json();
     expect(body.data.length).toBe(8);
