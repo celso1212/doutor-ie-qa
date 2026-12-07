@@ -23,7 +23,7 @@
 | BUG-09 | Revisão concluída aceita data muito antiga (ano 1000) | Baixa | Tela de revisão |
 | BUG-10 | Parâmetros de paginação inválidos são tratados sem erro | Baixa | GET /vehicles |
 | BUG-11 | Remover favorito inexistente retorna 200 e altera o contador | Baixa | DELETE /favorites/:id |
-| BUG-12 | `/specs` retorna campos fora do contrato documentado | Baixa | GET /vehicles/:id/specs |
+| ~~BUG-12~~ | ~~`/specs` retorna campos fora do contrato documentado~~ (retirado após revisão) | — | GET /vehicles/:id/specs |
 | BUG-13 | Ordenação por ano só funciona no primeiro clique (nunca ordena crescente) | Média | Tela de catálogo |
 | BUG-14 | Contador de favoritos no menu não diminui ao remover favorito | Média | Navbar (tela de catálogo e de favoritos) |
 | BUG-15 | Manual exibe a capacidade do tanque 10 vezes menor que a real | Média | Tela do manual (todos os veículos) |
@@ -146,7 +146,11 @@
   1. Preencher quilometragem `0`, tipo `Inspeção`, data `31/05/1000` e concluir.
 - Resultado esperado: idealmente rejeitar datas impossíveis para um veículo (por exemplo, anteriores ao ano de fabricação).
 - Resultado obtido: revisão salva como Concluída.
-- Evidência: print do histórico "Inspeção · 31/05/1000 · 0 km — Concluída".
+- Evidência: na tela, o histórico mostrou "Inspeção · 31/05/1000 · 0 km — Concluída". Reconfirmado pela API em 07/12/2026:
+  ```
+  POST /api/vehicles/1/revisions {"status":"completed","mileage":0,"date":"1000-05-31","type":"inspecao","oilChanged":false}
+  -> 201 {"id":595,...,"date":"1000-05-31","type":"inspecao",...,"status":"completed"}
+  ```
 - Observação: a RN02 só proíbe data futura e não define limite mínimo. Registrado como comportamento questionável, a confirmar com o time de produto.
 
 ### [BUG-10] Parâmetros de paginação inválidos são tratados sem erro
@@ -156,7 +160,13 @@
   1. `?page=-1`, `?page=0`, `?limit=0`, `?limit=abc`
 - Resultado esperado: `400` com mensagem clara, ou comportamento consistente e documentado.
 - Resultado obtido: `page=0`, `limit=0` e `limit=abc` caem silenciosamente em `page=1, limit=5`. Já `page=-1` retorna 200 com `page:-1` e `data: []`. O tratamento é inconsistente entre os casos.
-- Evidência: `{"total":8,"page":-1,"limit":5,"data":[]}`
+- Evidência (reconfirmada em 07/12/2026):
+  ```
+  ?page=-1   -> 200 {"total":8,"page":-1,"limit":5,"data":[]}
+  ?page=0    -> 200 {"total":8,"page":1,"limit":5,...}
+  ?limit=0   -> 200 {"total":8,"page":1,"limit":5,...}
+  ?limit=abc -> 200 {"total":8,"page":1,"limit":5,...}
+  ```
 
 ### [BUG-11] Remover favorito inexistente retorna 200 e altera o contador
 - Severidade: Baixa
@@ -167,14 +177,13 @@
 - Resultado obtido: as duas retornam `200` e o contador cai de 4 para 3. Isso é consequência do BUG-06 (duplicados), mas a API também não diferencia "removido" de "não existia".
 - Evidência: `{"count":4}` e depois `{"count":3}`.
 
-### [BUG-12] `/specs` retorna campos fora do contrato documentado
-- Severidade: Baixa
-- Onde: `GET /api/vehicles/:id/specs`
-- Passos para reproduzir:
-  1. `curl -si "$BASE/vehicles/1/specs"`
-- Resultado esperado: apenas as especificações técnicas descritas na referência da API.
-- Resultado obtido: além dos campos do contrato, retorna `wheelNutTorqueNm` e o array `electrical`, que a documentação lista no detalhe do veículo e não no `/specs`.
-- Evidência: resposta contendo `"electrical":[{"fuse":"F1","ampere":10,"circuit":"Faróis baixos"},...]`.
+### [BUG-12] (retirado após revisão) `/specs` retorna campos fora do contrato documentado
+- Situação: **retirado**. Não é considerado bug. O número foi mantido para não quebrar as referências do restante do relatório e dos testes.
+- Registro original: `GET /api/vehicles/:id/specs` retornava `wheelNutTorqueNm` e o array `electrical`, que não aparecem no exemplo de `/specs` do PDF.
+- Por que foi retirado (07/12/2026):
+  1. O PDF avisa que "os valores dos exemplos são ilustrativos", então o exemplo não fecha a lista de campos.
+  2. `wheelNutTorqueNm` também faz parte de `specs` em `GET /api/vehicles/:id`, então é uma especificação técnica legítima.
+  3. O único campo a mais é `electrical`, que a própria tela do manual exibe. Sem um contrato formal, não há resultado esperado que prove defeito.
 
 ### [BUG-13] Ordenação por ano só funciona no primeiro clique (nunca ordena crescente)
 - Severidade: Média
